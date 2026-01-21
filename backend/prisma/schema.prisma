@@ -1,0 +1,135 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Users (MVP: hardcoded, V1: full auth)
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  username  String   @unique
+  password  String   // hashed
+  role      UserRole @default(ANALYST)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  readItems UserReadItem[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  ANALYST
+  VIEWER
+}
+
+// Sources d'information (RSS feeds, APIs, blogs)
+model Source {
+  id          String     @id @default(uuid())
+  name        String     @unique // "NVD CVE Feed", "CERT-FR RSS"
+  type        SourceType
+  url         String // URL du feed RSS ou API endpoint
+  description String?
+  enabled     Boolean    @default(true)
+  lastFetchAt DateTime?
+  lastError   String?
+  config      Json? // Configuration spécifique (headers, auth, etc.)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Relations
+  items Item[]
+
+  @@map("sources")
+}
+
+enum SourceType {
+  RSS
+  API
+  WEB_SCRAPER
+  INTERNAL
+}
+
+// Items (articles, CVEs, alertes, posts)
+model Item {
+  id              String   @id @default(uuid())
+  title           String
+  description     String?  @db.Text
+  content         String?  @db.Text // Contenu complet si disponible
+  url             String? // URL source originale
+  publishedAt     DateTime
+  fetchedAt       DateTime @default(now())
+  contentHash     String   @unique // Hash pour détecter doublons
+  score           Int      @default(0) // Score de criticité 0-100
+  metadata        Json? // Données flexibles (CVE IDs, IOCs, etc.)
+  status          ItemStatus @default(UNREAD)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  sourceId String
+  source   Source @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  tags     ItemTag[]
+  readBy   UserReadItem[]
+
+  @@index([publishedAt])
+  @@index([score])
+  @@index([status])
+  @@index([sourceId])
+  @@index([contentHash])
+  @@map("items")
+}
+
+enum ItemStatus {
+  UNREAD
+  READ
+  ARCHIVED
+  FLAGGED
+}
+
+// Tags (catégories, types, etc.)
+model Tag {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  color     String? // Hex color pour UI
+  createdAt DateTime @default(now())
+
+  // Relations
+  items ItemTag[]
+
+  @@map("tags")
+}
+
+// Relation many-to-many Items <-> Tags
+model ItemTag {
+  itemId String
+  tagId  String
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, tagId])
+  @@map("item_tags")
+}
+
+// Tracking lecture utilisateurs
+model UserReadItem {
+  userId   String
+  itemId   String
+  readAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, itemId])
+  @@map("user_read_items")
+}
